@@ -23,7 +23,7 @@
  * 1.2.12: Stabilitätsverbesserungen und Messstatus.
  * 1.2.13: ZIP-Mehrfachdownload.
  * 1.2.14: Gruppierte Medienverwaltung mit responsivem Layout.
- * 1.2.15: HTTP-Sicherheitsheader, Anmeldeschutz und Session-Timeout.
+ * 1.2.15: HTTP-Sicherheitsheader, Anmeldeschutz, Session-Timeout und Passwortanzeige.
  */
 declare(strict_types=1);
 require_once __DIR__.'/lib.php';
@@ -133,7 +133,7 @@ if ($logged) {
 @media(max-width:700px){.toolGroup{grid-template-columns:1fr}.toolStatus{grid-column:1}.selectionInfo{margin-left:0}}
 </style></head><body><main class="wrap">
 <?php if (!$logged): ?>
-<section class="panel login"><h1>PHP WebSpider</h1><p>Administrator-Anmeldung</p><p><?=e($error)?></p><form method="post"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><input type="password" name="password" autocomplete="current-password" required><button name="login" value="1">Anmelden</button></form></section>
+<section class="panel login"><h1>PHP WebSpider</h1><p>Administrator-Anmeldung</p><p><?=e($error)?></p><form method="post"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><input type="password" id="loginPassword" name="password" autocomplete="current-password" required><label style="display:flex;align-items:center;gap:8px;margin:10px 0"><input type="checkbox" style="width:auto" onchange="document.getElementById('loginPassword').type=this.checked?'text':'password'"> Passwort anzeigen</label><button name="login" value="1">Anmelden</button></form></section>
 <?php else: ?>
 <section class="panel top"><div><h1>PHP WebSpider</h1><span class="small">Media Search Engine – Version 1.2.15</span></div><form method="post"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><button name="logout" value="1">Abmelden</button></form></section>
 <section class="panel" id="databaseStats"><h2>Datenbankstatistik</h2><div class="stats"><?php foreach(['total'=>'Medien insgesamt','images'=>'Bilder','videos'=>'MP4-Videos','files'=>'Dateien'] as $k=>$label): ?><div class="stat"><strong><?=(int)$stats[$k]?></strong><?=e($label)?></div><?php endforeach;?></div></section>
