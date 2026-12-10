@@ -281,16 +281,19 @@ function normalize_url(string $url): ?string
  * Öffentliche IP-Adresse überprüfen
  * ============================================================ */
 
+
+
 function is_public_ip(string $ip): bool
 {
-    // PHP 8.3: ausschließlich global erreichbare IP-Adressen.
-
     return filter_var(
         $ip,
         FILTER_VALIDATE_IP,
-        FILTER_FLAG_GLOBAL_RANGE
+        FILTER_FLAG_NO_PRIV_RANGE |
+        FILTER_FLAG_NO_RES_RANGE
     ) !== false;
 }
+
+
 
 
 /* ============================================================
