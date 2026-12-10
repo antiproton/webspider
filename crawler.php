@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.1.3
+ * Version:      1.2.0
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -39,6 +39,9 @@
  *         robots.txt-Abruffehler genauer protokollieren
  *         CLI-Fortschritt und Protokoll verbessert
  *
+ * 1.2.0 - 10.12.2026
+ *         Suchbegriffe, UND/ODER und Medientypfilter.
+ *
  * 1.1.3 - 10.12.2026
  *         Validierte Suchparameter pro Suchlauf.
  *
@@ -69,6 +72,22 @@ function crawler_settings(array $input = []): array
         }
         $settings[$key] = $value;
     }
+    $raw = $input['keywords'] ?? '';
+    $mode = $input['keyword_mode'] ?? 'or';
+    $types = $input['media_types'] ?? 'Bild,MP4,Datei';
+    if (!is_string($raw) || !mb_check_encoding($raw, 'UTF-8') ||
+        mb_strlen($raw) > 500 || !in_array($mode, ['and','or'], true) ||
+        !is_string($types)) {
+        throw new InvalidArgumentException('Ungültige Suchfilter.');
+    }
+    $terms = array_values(array_unique(array_filter(array_map('trim', explode(',', $raw)), static fn($v) => $v !== '')));
+    $types = array_values(array_unique(explode(',', $types)));
+    if (count($terms) > 20 || array_diff($types, ['Bild','MP4','Datei'])) {
+        throw new InvalidArgumentException('Ungültige Suchbegriffe oder Medientypen.');
+    }
+    $settings['keywords'] = implode(', ', $terms);
+    $settings['keyword_mode'] = $mode;
+    $settings['media_types'] = implode(',', $types);
     return $settings;
 }
 
@@ -475,6 +494,19 @@ function robots_allows(
  * Gefundene Mediendatei speichern
  * ============================================================ */
 
+function crawler_matches(string $text, array $settings): bool
+{
+    $terms = array_filter(array_map('trim', explode(',', $settings['keywords'] ?? '')), static fn($v) => $v !== '');
+    if (!$terms) return true;
+    $and = ($settings['keyword_mode'] ?? 'or') === 'and';
+    foreach ($terms as $term) {
+        $found = mb_stripos($text, $term, 0, 'UTF-8') !== false;
+        if ($and && !$found) return false;
+        if (!$and && $found) return true;
+    }
+    return $and;
+}
+
 function crawler_save_media(
     array &$state,
     string $pageUrl,
@@ -726,6 +758,15 @@ function crawler_step(array &$state): void
 
         $state['pages']++;
 
+        // Sichtbaren Text und Metadaten einmal pro Seite erfassen.
+        $context = [$title, rawurldecode($url)];
+        foreach ($xpath->query('//body//text()[not(ancestor::script or ancestor::style or ancestor::noscript or ancestor::template)] | //meta[translate(@name,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="description"]/@content') as $part) {
+            $context[] = $part->nodeValue;
+        }
+        $pageText = implode(' ', $context);
+        $settings = $state['settings'] ?? [];
+        $types = explode(',', $settings['media_types'] ?? 'Bild,MP4,Datei');
+
         // HTML-Links und Medienquellen ermitteln.
 
         $links = $xpath->query(
@@ -758,11 +799,17 @@ function crawler_step(array &$state): void
 
                 if ($kind !== null) {
 
-                    crawler_save_media(
-                        $state,
-                        $url,
-                        $found
-                    );
+                    $element = $node->ownerElement;
+                    $mediaText = implode(' ', [
+                        rawurldecode($found),
+                        $element->getAttribute('alt'),
+                        $element->getAttribute('title'),
+                        $element->textContent,
+                        $pageText
+                    ]);
+                    if (in_array($kind, $types, true) && crawler_matches($mediaText, $settings)) {
+                        crawler_save_media($state, $url, $found);
+                    }
 
                 } elseif (
                     in_array(
@@ -893,7 +940,7 @@ function crawler_status(array $state): array
 
 if (PHP_SAPI === 'cli') {
 
-    echo "PHP WebSpider 1.1.3\n";
+    echo "PHP WebSpider 1.2.0\n";
     echo "===================\n\n";
 
     $state = crawler_init(
@@ -1093,6 +1140,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.1.3
+ * Version 1.2.0
  * ============================================================
  */
