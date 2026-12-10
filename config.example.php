@@ -4,7 +4,7 @@ declare(strict_types=1);
 /*
  * PHP WebSpider – Beispielkonfiguration
  * Datei: config.example.php
- * Version: 1.1.1
+ * Version: 1.1.2
  * Erstellt: 10.12.2026
  * Geändert: 10.12.2026
  * Autoren: ChatGPT / Dr. R. Urban
@@ -15,6 +15,7 @@ declare(strict_types=1);
  * 1.0.0 – Erstfassung.
  * 1.1.0 – Abgleich mit WebSpider 1.2.11.
  * 1.1.1 – Begrenzter Bilddatenabruf.
+ * 1.1.2 – ZIP-Grenzen.
  *
  * Als config.php kopieren und Zugangsdaten anpassen.
  * Bestehende config.php nicht ungeprüft überschreiben.
@@ -34,7 +35,7 @@ return [
     'admin_password' => 'CHANGE-THIS-TO-A-LONG-RANDOM-PASSWORD',
 
     // Identifikation des Crawlers.
-    'user_agent' => 'WebSpider/1.2.12 (+https://github.com/antiproton/webspider)',
+    'user_agent' => 'WebSpider/1.2.13 (+https://github.com/antiproton/webspider)',
 
     // Standardwerte für Suchläufe.
     'max_pages_per_run' => 30,
@@ -47,6 +48,10 @@ return [
     // Downloadgrenzen: Bytes und Sekunden.
     'max_download_bytes' => 250 * 1024 * 1024,
     'download_timeout' => 300,
+    // ZIP-Mehrfachdownload: Anzahl, Bytes, Abrufzeit in Sekunden.
+    'zip_max_files' => 50,
+    'zip_max_bytes' => 500 * 1024 * 1024,
+    'zip_timeout' => 300,
     'download_dir' => __DIR__ . '/downloads',
 
     'allowed_extensions' => ['jpg','jpeg','png','gif','webp','avif','pdf','txt','zip','mp4'],
