@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.1.4
+ * Version:      1.1.5
  * Ersteller:    ChatGPT / Dr. R. Urban
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -36,6 +36,8 @@
  * 1.1.1 - 10.12.2026
  *         IP-Prüfung an PHP-Umgebung angepasst
  *
+ * 1.1.5 - 10.12.2026
+ *         Passwortprüfung, Anmeldelimit und Session-Timeout.
  * 1.1.4 - 10.12.2026
  *         Begrenzter Bilddatenabruf ohne vollständigen Download.
  * 1.1.3 - 10.12.2026
@@ -152,6 +154,16 @@ function start_session(): void
         ]);
 
         session_start();
+        if (!empty($_SESSION['ok'])) {
+            $now = time();
+            $timeout = max(60, min(86400, (int)(cfg()['session_timeout'] ?? 1800)));
+            if ($now - (int)($_SESSION['last_activity'] ?? $now) >= $timeout) {
+                $_SESSION = [];
+                session_regenerate_id(true);
+            } else {
+                $_SESSION['last_activity'] = $now;
+            }
+        }
     }
 }
 
@@ -159,6 +171,42 @@ function start_session(): void
 /* ============================================================
  * Anmeldung überprüfen
  * ============================================================ */
+
+// Installationsweites Anmeldelimit, unabhängig von Cookies.
+function admin_login_attempt(string $password): string
+{
+    $c = cfg();
+    $dir = __DIR__ . '/data';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) return 'Anmeldung derzeit nicht verfügbar.';
+    $fp = @fopen($dir . '/login_attempts.json', 'c+');
+    if (!$fp) return 'Anmeldung derzeit nicht verfügbar.';
+    try {
+        if (!flock($fp, LOCK_EX)) return 'Anmeldung derzeit nicht verfügbar.';
+        $raw = stream_get_contents($fp);
+        $state = json_decode($raw ?: '{}', true);
+        if (!is_array($state)) $state = [];
+        $now = time();
+        $until = (int)($state['until'] ?? 0);
+        if ($until > $now) return 'Zu viele Anmeldeversuche. Bitte später erneut versuchen.';
+        $count = $now - (int)($state['first'] ?? 0) >= 300 ? 0 : (int)($state['count'] ?? 0);
+        $first = $count === 0 ? $now : (int)$state['first'];
+        $hash = $c['admin_password_hash'] ?? '';
+        $legacy = $c['admin_password'] ?? '';
+        $valid = strlen($password) <= 1024 && $password !== '' && (
+            is_string($hash) && $hash !== '' ? password_verify($password, $hash) :
+            (is_string($legacy) && $legacy !== '' && $legacy !== 'CHANGE-THIS-TO-A-LONG-RANDOM-PASSWORD' && hash_equals($legacy, $password))
+        );
+        $count++;
+        $next = $valid ? [] : ['first'=>$first,'count'=>$count,'until'=>$count >= 5 ? $now+300 : 0];
+        $encoded = json_encode($next);
+        rewind($fp);
+        if (!ftruncate($fp, 0) || fwrite($fp, $encoded) !== strlen($encoded) || !fflush($fp)) return 'Anmeldung derzeit nicht verfügbar.';
+        return $valid ? '' : 'Passwort falsch.';
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
+}
 
 function require_login(): void
 {
@@ -902,6 +950,6 @@ function media_kind(string $ext): ?string
 
 /* ============================================================
  * Ende der Datei lib.php
- * Version 1.1.4
+ * Version 1.1.5
  * ============================================================
  */
