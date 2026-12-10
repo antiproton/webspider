@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.2.2
+ * Version:      1.2.3
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -38,6 +38,9 @@
  *         HTTP 429: Host für den Suchlauf sperren
  *         robots.txt-Abruffehler genauer protokollieren
  *         CLI-Fortschritt und Protokoll verbessert
+ *
+ * 1.2.3 - 10.12.2026
+ *         Suchmodus ohne Suchwortfilter.
  *
  * 1.2.2 - 10.12.2026
  *         Suchlaufzuordnung auch für bekannte Medien.
@@ -80,10 +83,10 @@ function crawler_settings(array $input = []): array
         $settings[$key] = $value;
     }
     $raw = $input['keywords'] ?? '';
-    $mode = $input['keyword_mode'] ?? 'or';
+    $mode = $input['keyword_mode'] ?? 'none';
     $types = $input['media_types'] ?? 'Bild,MP4,Datei';
     if (!is_string($raw) || !mb_check_encoding($raw, 'UTF-8') ||
-        mb_strlen($raw) > 500 || !in_array($mode, ['and','or'], true) ||
+        mb_strlen($raw) > 500 || !in_array($mode, ['and','or','none'], true) ||
         !is_string($types)) {
         throw new InvalidArgumentException('Ungültige Suchfilter.');
     }
@@ -532,6 +535,7 @@ function robots_allows(
 
 function crawler_matches(string $text, array $settings): bool
 {
+    if (($settings['keyword_mode'] ?? 'or') === 'none') return true;
     $terms = array_filter(array_map('trim', explode(',', $settings['keywords'] ?? '')), static fn($v) => $v !== '');
     if (!$terms) return true;
     $and = ($settings['keyword_mode'] ?? 'or') === 'and';
@@ -983,7 +987,7 @@ function crawler_status(array $state): array
 
 if (PHP_SAPI === 'cli') {
 
-    echo "PHP WebSpider 1.2.2\n";
+    echo "PHP WebSpider 1.2.3\n";
     echo "===================\n\n";
 
     $state = crawler_init(
@@ -1183,6 +1187,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.2.2
+ * Version 1.2.3
  * ============================================================
  */
