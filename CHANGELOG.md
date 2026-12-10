@@ -1,5 +1,11 @@
 # Änderungshistorie – PHP WebSpider
 
+## Version 1.2.12 – Unreleased
+
+- Bounded image prefix retrieval; measurement status and cleanup guards.
+- Optional image_probe_bytes configuration; no database migration.
+- Integration testing pending.
+
 ## Version 1.2.11 – Entwicklungsstand / Unreleased
 
 - 1.2.0–1.2.3: Keyword search, robots redirects, search-run associations, optional keyword filter.
