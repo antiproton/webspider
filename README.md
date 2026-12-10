@@ -14,13 +14,13 @@ Open-source, self-hosted PHP web crawler for discovering images, MP4 videos and 
 - Browser-based administration, crawl progress and individual downloads.
 - Configurable crawl depth, request delay and download limits.
 
-### Development preview
+### Version 1.2.14
 
-The [feature/keyword-search branch](https://github.com/antiproton/webspider/tree/feature/keyword-search) contains experimental keyword search, search-run filtering, image previews, batch downloads, pagination, sorting, file-size measurement and image-resolution filters. These features are not all release-tested.
+Includes keyword search, search-run filtering, image previews, individual and ZIP batch downloads, pagination, sorting, file-size and image-resolution measurement, and grouped media controls. Local functionality tested with XAMPP/PHP 8.0.28; comprehensive security and integration testing remains outstanding. Intended for local or trusted private use, not unrestricted public deployment.
 
 ### Installation
 
-Requirements: PHP 8.3 recommended, MySQL or MariaDB, PHP PDO MySQL, cURL, DOM and mbstring. XAMPP on Windows is the local development environment.
+Requirements: PHP 8.0 compatibility target (use a currently supported PHP version), MySQL or MariaDB, PHP PDO MySQL, cURL, DOM, mbstring and zip for ZIP downloads. XAMPP on Windows is the local development environment.
 
 1. Clone the repository: `git clone https://github.com/antiproton/webspider.git`.
 2. Place the project in your local web server directory (e.g. `C:\xampp\htdocs\webspider`).
@@ -29,7 +29,7 @@ Requirements: PHP 8.3 recommended, MySQL or MariaDB, PHP PDO MySQL, cURL, DOM an
 5. Open http://localhost/webspider/ and sign in.
 6. Add an authorized seed URL and start a crawl.
 
-For an existing database, use the migration files appropriate to the checked-out branch. Back up the database first.
+For an existing database, back up first and apply migration_1_2_2.sql and migration_1_2_11.sql if their changes are not already present. The latter uses MariaDB ADD COLUMN IF NOT EXISTS syntax; on MySQL add the missing columns individually. Fresh installations only need schema.sql.
 
 ### Responsible use and security
 
@@ -47,7 +47,7 @@ PHP WebSpider ist ein selbst gehosteter Webcrawler zur Suche nach Bildern, MP4-V
 4. `config.example.php` nach `config.php` kopieren, Zugangsdaten anpassen und ein sicheres Administratorpasswort vergeben.
 5. http://localhost/webspider/ öffnen, anmelden und eine freigegebene Startadresse hinzufügen.
 
-Der Entwicklungsbranch enthält zusätzlich Suchwortfilter, Bildvorschau, Mehrfachdownloads, Seitennavigation, Sortierung, Dateigrößen- und Auflösungsermittlung. Nicht alle Funktionen sind abschließend getestet. Bei bestehenden Datenbanken vor Migrationen eine Sicherung erstellen.
+Version 1.2.14 enthält Suchwortfilter, Bildvorschau, ZIP-Mehrfachdownloads, Seitennavigation, Sortierung, Dateigrößen- und Auflösungsermittlung sowie gruppierte Bedienelemente. Lokale Funktionen wurden unter XAMPP/PHP 8.0.28 getestet; eine vollständige Sicherheits- und Integrationsprüfung steht aus. Nur für lokale oder vertrauenswürdige private Nutzung vorgesehen. Für ZIP muss die PHP-Erweiterung zip aktiv sein. Bei bestehenden Datenbanken vor Migrationen eine Sicherung erstellen und fehlende Änderungen aus migration_1_2_2.sql und migration_1_2_11.sql übernehmen (letztere verwendet MariaDB-Syntax).
 
 Nur eigene oder ausdrücklich freigegebene Webseiten durchsuchen. Urheberrechte, Zugriffsbeschränkungen und Serverlast beachten. Vor öffentlicher Bereitstellung die Konfiguration und Downloadverzeichnisse absichern.
 
