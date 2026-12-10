@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.2.1
+ * Version:      1.2.2
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -38,6 +38,9 @@
  *         HTTP 429: Host für den Suchlauf sperren
  *         robots.txt-Abruffehler genauer protokollieren
  *         CLI-Fortschritt und Protokoll verbessert
+ *
+ * 1.2.2 - 10.12.2026
+ *         Suchlaufzuordnung auch für bekannte Medien.
  *
  * 1.2.1 - 10.12.2026
  *         Sichere robots.txt-Weiterleitungen bis zu fünf Sprüngen.
@@ -125,8 +128,13 @@ function crawler_init(
         $queued[$url] = true;
     }
 
+    $settings = crawler_settings($input);
+    $pdo->exec('INSERT INTO search_runs () VALUES ()');
+    $runId = $pdo->lastInsertId();
+
     return [
-        'settings'    => crawler_settings($input),
+        'run_id'      => $runId,
+        'settings'    => $settings,
         'running'     => count($queue) > 0,
         'started_at'  => time(),
         'finished_at' => null,
@@ -588,9 +596,16 @@ function crawler_save_media(
         $kind
     ]);
 
+    $isNew = $statement->rowCount() > 0;
+    if (!empty($state['run_id'])) {
+        $link = db()->prepare('INSERT IGNORE INTO search_run_media (run_id, media_id)
+            SELECT ?, id FROM media WHERE BINARY media_url = BINARY ?');
+        $link->execute([$state['run_id'], $mediaUrl]);
+    }
+
     // Nur neu hinzugekommene Dateien zählen.
 
-    if ($statement->rowCount() > 0) {
+    if ($isNew) {
 
         switch ($kind) {
 
@@ -968,7 +983,7 @@ function crawler_status(array $state): array
 
 if (PHP_SAPI === 'cli') {
 
-    echo "PHP WebSpider 1.2.1\n";
+    echo "PHP WebSpider 1.2.2\n";
     echo "===================\n\n";
 
     $state = crawler_init(
@@ -1168,6 +1183,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.2.1
+ * Version 1.2.2
  * ============================================================
  */
