@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.2.0
+ * Version:      1.2.1
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -38,6 +38,10 @@
  *         HTTP 429: Host für den Suchlauf sperren
  *         robots.txt-Abruffehler genauer protokollieren
  *         CLI-Fortschritt und Protokoll verbessert
+ *
+ * 1.2.1 - 10.12.2026
+ *         Sichere robots.txt-Weiterleitungen bis zu fünf Sprüngen.
+ *         Fehlende robots.txt (404/410) erlaubt Crawling.
  *
  * 1.2.0 - 10.12.2026
  *         Suchbegriffe, UND/ODER und Medientypfilter.
@@ -297,11 +301,34 @@ function robots_allows(
 
         try {
 
-            $response = crawler_fetch(
-                $state,
-                $origin . '/robots.txt',
-                512000
-            );
+            $robotsUrl = $origin . '/robots.txt';
+            $visited = [];
+            for ($hop = 0; ; $hop++) {
+                if (isset($visited[$robotsUrl])) {
+                    throw new RuntimeException('robots.txt: Weiterleitungsschleife.');
+                }
+                $visited[$robotsUrl] = true;
+                $response = crawler_fetch($state, $robotsUrl, 512000);
+                if (!in_array((int) $response['status'], [301,302,303,307,308], true)) {
+                    break;
+                }
+                if ($hop >= 5) {
+                    throw new RuntimeException('robots.txt: Zu viele Weiterleitungen.');
+                }
+                $locations = $response['headers']['location'] ?? [];
+                if (count($locations) !== 1 ||
+                    preg_match('/[\x00-\x20\x7f]/', $locations[0]) ||
+                    str_contains($locations[0], chr(92))) {
+                    throw new RuntimeException('robots.txt: Ungültiger Location-Header.');
+                }
+                $next = absolute_url($robotsUrl, $locations[0], false);
+                if ($next === null ||
+                    (str_starts_with($robotsUrl, 'https://') && !str_starts_with($next, 'https://'))) {
+                    throw new CrawlerBlocked('robots.txt: Unsicheres Weiterleitungsziel.');
+                }
+                crawler_log($state, 'robots.txt: HTTP ' . $response['status'] . ' Weiterleitung: ' . $robotsUrl . ' -> ' . $next);
+                $robotsUrl = $next;
+            }
 
             $status = $response['status'];
 
@@ -316,6 +343,7 @@ function robots_allows(
             ) {
 
                 $state['robots'][$origin] = '';
+                crawler_log($state, 'robots.txt nicht vorhanden (HTTP ' . $status . '): Suche erlaubt - ' . $origin);
 
             } else {
 
@@ -940,7 +968,7 @@ function crawler_status(array $state): array
 
 if (PHP_SAPI === 'cli') {
 
-    echo "PHP WebSpider 1.2.0\n";
+    echo "PHP WebSpider 1.2.1\n";
     echo "===================\n\n";
 
     $state = crawler_init(
@@ -1140,6 +1168,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.2.0
+ * Version 1.2.1
  * ============================================================
  */
