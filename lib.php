@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.1.3
+ * Version:      1.1.4
  * Ersteller:    ChatGPT / Dr. R. Urban
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -36,7 +36,11 @@
  * 1.1.1 - 10.12.2026
  *         IP-Prüfung an PHP-Umgebung angepasst
  *
+ * 1.1.4 - 10.12.2026
+ *         Begrenzter Bilddatenabruf ohne vollständigen Download.
  * 1.1.3 - 10.12.2026
+ *         HEAD-Abrufe zur Dateigrößenermittlung.
+ * 1.1.2 - 10.12.2026
  *         HTTP-Header und Retry-After erfasst
  *         Optionale kontrollierte Weiterleitungen
  *         Öffentliche IP-Bereiche strenger geprüft
@@ -419,7 +423,8 @@ function assert_public_host(string $host): void
 function safe_fetch_once(
     string $url,
     int $maxBytes = 2_000_000,
-    bool $head = false
+    bool $head = false,
+    bool $prefix = false
 ): array
 {
     $url = normalize_url($url)
@@ -522,7 +527,8 @@ function safe_fetch_once(
                     &$body,
                     &$receivedBytes,
                     &$limitExceeded,
-                    $maxBytes
+                    $maxBytes,
+                    $prefix
                 ): int {
 
                     $length = strlen($chunk);
@@ -532,6 +538,10 @@ function safe_fetch_once(
                         > $maxBytes
                     ) {
                         $limitExceeded = true;
+                        if ($prefix) {
+                            $body .= substr($chunk, 0, $maxBytes - $receivedBytes);
+                            $receivedBytes = strlen($body);
+                        }
                         return 0;
                     }
 
@@ -580,13 +590,13 @@ function safe_fetch_once(
             CURLINFO_PRIMARY_IP
         );
 
-        if ($limitExceeded) {
+        if ($limitExceeded && !$prefix) {
             throw new RuntimeException(
                 'Maximale Dateigröße überschritten.'
             );
         }
 
-        if ($ok === false) {
+        if ($ok === false && !($prefix && $limitExceeded && curl_errno($ch) === CURLE_WRITE_ERROR)) {
             throw new RuntimeException(
                 'HTTP-Abruf fehlgeschlagen: ' . $error
             );
@@ -605,6 +615,7 @@ function safe_fetch_once(
 
         return [
             'body'         => $body,
+            'truncated'    => $limitExceeded,
             'status'       => $status,
             'content_type' => $contentType,
             'size'         => $receivedBytes,
@@ -891,6 +902,6 @@ function media_kind(string $ext): ?string
 
 /* ============================================================
  * Ende der Datei lib.php
- * Version 1.1.3
+ * Version 1.1.4
  * ============================================================
  */
