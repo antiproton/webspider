@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.2.10
+ * Version:      1.2.11
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -23,6 +23,8 @@
  *
  * Änderungshistorie:
  *
+ * 1.2.11 - 10.12.2026
+ *          Bildauflösung ermitteln.
  * 1.2.10 - 10.12.2026
  *          Optionale robots.txt-Prüfung für autorisierte Webseiten.
  *
@@ -99,6 +101,7 @@ function crawler_settings(array $input = []): array
         throw new InvalidArgumentException('Ungültige Suchbegriffe oder Medientypen.');
     }
     $settings['respect_robots'] = ($input['respect_robots'] ?? '1') !== '0';
+    $settings['measure_dimensions'] = ($input['measure_dimensions'] ?? '') === '1';
     $settings['measure_size'] = ($input['measure_size'] ?? '') === '1';
     $settings['keywords'] = implode(', ', $terms);
     $settings['keyword_mode'] = $mode;
@@ -554,6 +557,24 @@ function crawler_matches(string $text, array $settings): bool
     return $and;
 }
 
+function crawler_measure_dimensions(array &$state, string $url): bool
+{
+    $st=db()->prepare("SELECT id FROM media WHERE BINARY media_url=BINARY ? AND media_type='Bild' AND image_width IS NULL");
+    $st->execute([$url]); $id=$st->fetchColumn();
+    if (!$id) return false;
+    try {
+        $url=normalize_url($url);
+        if (!$url || !robots_allows($url,$state)) return false;
+        $r=crawler_fetch($state,$url,8*1024*1024);
+        if ($r['status']!==200) return false;
+        $info=@getimagesizefromstring($r['body']);
+        if (!$info || $info[0]<1 || $info[1]<1) return false;
+        $st=db()->prepare('UPDATE media SET image_width=?, image_height=? WHERE id=? AND image_width IS NULL');
+        $st->execute([$info[0],$info[1],$id]);
+        return $st->rowCount()>0;
+    } catch (Throwable $e) { crawler_log($state,'Bildauflösung nicht ermittelbar: '.$e->getMessage()); return false; }
+}
+
 function crawler_measure_size(array &$state, string $url): bool
 {
     $st = db()->prepare('SELECT id FROM media WHERE BINARY media_url=BINARY ? AND file_size IS NULL');
@@ -643,6 +664,7 @@ function crawler_save_media(
         $state['size_queue'][$mediaUrl] = true;
     }
 
+    if ($kind === 'Bild' && !empty($state['settings']['measure_dimensions'])) $state['dimension_queue'][$mediaUrl]=true;
     // Nur neu hinzugekommene Dateien zählen.
 
     if ($isNew) {
@@ -996,6 +1018,7 @@ function crawler_status(array $state): array
 
     return [
         'settings'    => $state['settings'] ?? crawler_settings(),
+        'dimension_pending' => count($state['dimension_queue'] ?? []),
         'size_pending' => count($state['size_queue'] ?? []),
         'external'    => $state['external'],
         'running'     => $state['running'],
@@ -1024,7 +1047,7 @@ function crawler_status(array $state): array
 
 if (PHP_SAPI === 'cli') {
 
-    echo "PHP WebSpider 1.2.10\n";
+    echo "PHP WebSpider 1.2.11\n";
     echo "===================\n\n";
 
     $state = crawler_init(
@@ -1178,24 +1201,29 @@ try {
             break;
 
 
+        case 'dimension_step':
         case 'size_step':
+            $dimensions = $action === 'dimension_step';
+            $stateKey = $dimensions ? 'dimension_state' : 'size_state';
+            $queueKey = $dimensions ? 'dimension_queue' : 'size_queue';
+            $measure = $dimensions ? 'crawler_measure_dimensions' : 'crawler_measure_size';
             $manual = ($_POST['manual'] ?? '') === '1';
             if ($manual && !empty($_SESSION['crawler']['running'])) throw new RuntimeException('Spider zuerst stoppen.');
             if ($manual && ($_POST['reset'] ?? '') === '1') {
-                $_SESSION['size_state'] = ['settings'=>crawler_settings(['respect_robots'=>$_POST['respect_robots'] ?? '1']), 'robots'=>[], 'rate_limited_hosts'=>[], 'last_request'=>0.0, 'log'=>[], 'cursor'=>0];
+                $_SESSION[$stateKey] = ['settings'=>crawler_settings(['respect_robots'=>$_POST['respect_robots'] ?? '1']), 'robots'=>[], 'rate_limited_hosts'=>[], 'last_request'=>0.0, 'log'=>[], 'cursor'=>0];
             }
             if ($manual) {
-                if (!isset($_SESSION['size_state'])) throw new RuntimeException('Größenermittlung nicht gestartet.');
-                $ms =& $_SESSION['size_state'];
-                $st=db()->prepare('SELECT id,media_url FROM media WHERE file_size IS NULL AND id>? ORDER BY id LIMIT 1');
+                if (!isset($_SESSION[$stateKey])) throw new RuntimeException('Größenermittlung nicht gestartet.');
+                $ms =& $_SESSION[$stateKey];
+                $st=db()->prepare('SELECT id,media_url FROM media WHERE '.($dimensions ? "media_type='Bild' AND image_width IS NULL" : 'file_size IS NULL').' AND id>? ORDER BY id LIMIT 1');
                 $st->execute([$ms['cursor']]);
                 $row=$st->fetch();
-                if ($row) { $ms['cursor']=$row['id']; $ok=crawler_measure_size($ms,$row['media_url']); }
+                if ($row) { $ms['cursor']=$row['id']; $ok=$measure($ms,$row['media_url']); }
             } else {
                 $ms =& $_SESSION['crawler'];
-                $url=array_key_first($ms['size_queue'] ?? []);
+                $url=array_key_first($ms[$queueKey] ?? []);
                 $row=$url!==null;
-                if ($row) { unset($ms['size_queue'][$url]); $ok=crawler_measure_size($ms,$url); }
+                if ($row) { unset($ms[$queueKey][$url]); $ok=$measure($ms,$url); }
             }
             echo json_encode(['success'=>true,'more'=>(bool)$row,'measured'=>$ok??false]);
             exit;
@@ -1246,6 +1274,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.2.10
+ * Version 1.2.11
  * ============================================================
  */
