@@ -1,0 +1,3 @@
+-- PHP WebSpider 1.2.11 | 10.12.2026
+-- Dr. R. Urban / ChatGPT | SPDX-License-Identifier: MIT
+ALTER TABLE media ADD COLUMN IF NOT EXISTS image_width INT UNSIGNED NULL, ADD COLUMN IF NOT EXISTS image_height INT UNSIGNED NULL;
