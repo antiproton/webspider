@@ -1,5 +1,11 @@
 # Änderungshistorie – PHP WebSpider
 
+## Version 1.2.13 – Unreleased
+
+- ZIP batch download with cached file reuse, temporary archive cleanup and error report.
+- PHP zip extension required; configurable file count, byte and time limits.
+- No database migration. Integration testing pending.
+
 ## Version 1.2.12 – Unreleased
 
 - Bounded image prefix retrieval; measurement status and cleanup guards.
