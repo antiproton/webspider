@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.2.3
+ * Version:      1.2.9
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -39,7 +39,7 @@
  *         robots.txt-Abruffehler genauer protokollieren
  *         CLI-Fortschritt und Protokoll verbessert
  *
- * 1.2.3 - 10.12.2026
+ * 1.2.9 - 10.12.2026
  *         Suchmodus ohne Suchwortfilter.
  *
  * 1.2.2 - 10.12.2026
@@ -95,6 +95,7 @@ function crawler_settings(array $input = []): array
     if (count($terms) > 20 || array_diff($types, ['Bild','MP4','Datei'])) {
         throw new InvalidArgumentException('Ungültige Suchbegriffe oder Medientypen.');
     }
+    $settings['measure_size'] = ($input['measure_size'] ?? '') === '1';
     $settings['keywords'] = implode(', ', $terms);
     $settings['keyword_mode'] = $mode;
     $settings['media_types'] = implode(',', $types);
@@ -204,7 +205,8 @@ class CrawlerBlocked extends RuntimeException {}
 function crawler_fetch(
     array &$state,
     string $url,
-    int $maxBytes
+    int $maxBytes,
+    bool $head = false
 ): array
 {
     $host = strtolower((string) parse_url($url, PHP_URL_HOST));
@@ -230,7 +232,7 @@ function crawler_fetch(
 
     try {
 
-        $response = safe_fetch($url, $maxBytes);
+        $response = $head ? safe_fetch_once($url, $maxBytes, true) : safe_fetch($url, $maxBytes);
 
         $code = (int) $response['status'];
         if (in_array($code, [429, 503], true)) {
@@ -547,6 +549,31 @@ function crawler_matches(string $text, array $settings): bool
     return $and;
 }
 
+function crawler_measure_size(array &$state, string $url): bool
+{
+    $st = db()->prepare('SELECT id FROM media WHERE BINARY media_url=BINARY ? AND file_size IS NULL');
+    $st->execute([$url]);
+    $id = $st->fetchColumn();
+    if (!$id) return false;
+    try {
+        $url = normalize_url($url);
+        if (!$url || crawler_excluded((string)parse_url($url, PHP_URL_HOST)) || !robots_allows($url, $state)) return false;
+        $r = crawler_fetch($state, $url, 1024, true);
+        $length = $r['headers']['content-length'] ?? [];
+        $encoding = $r['headers']['content-encoding'] ?? [];
+        if ($r['status'] !== 200 || count($length)!==1 || !ctype_digit($length[0]) ||
+            ($encoding && $encoding !== ['identity'])) return false;
+        $size = filter_var($length[0], FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
+        if ($size === false) return false;
+        $st = db()->prepare('UPDATE media SET file_size=? WHERE id=? AND file_size IS NULL');
+        $st->execute([$size,$id]);
+        return $st->rowCount()>0;
+    } catch (Throwable $e) {
+        crawler_log($state, 'Dateigröße nicht ermittelbar: '.$e->getMessage());
+        return false;
+    }
+}
+
 function crawler_save_media(
     array &$state,
     string $pageUrl,
@@ -605,6 +632,10 @@ function crawler_save_media(
         $link = db()->prepare('INSERT IGNORE INTO search_run_media (run_id, media_id)
             SELECT ?, id FROM media WHERE BINARY media_url = BINARY ?');
         $link->execute([$state['run_id'], $mediaUrl]);
+    }
+
+    if (!empty($state['settings']['measure_size'])) {
+        $state['size_queue'][$mediaUrl] = true;
     }
 
     // Nur neu hinzugekommene Dateien zählen.
@@ -960,6 +991,7 @@ function crawler_status(array $state): array
 
     return [
         'settings'    => $state['settings'] ?? crawler_settings(),
+        'size_pending' => count($state['size_queue'] ?? []),
         'external'    => $state['external'],
         'running'     => $state['running'],
         'current_url' => $state['current_url'],
@@ -987,7 +1019,7 @@ function crawler_status(array $state): array
 
 if (PHP_SAPI === 'cli') {
 
-    echo "PHP WebSpider 1.2.3\n";
+    echo "PHP WebSpider 1.2.9\n";
     echo "===================\n\n";
 
     $state = crawler_init(
@@ -1141,6 +1173,28 @@ try {
             break;
 
 
+        case 'size_step':
+            $manual = ($_POST['manual'] ?? '') === '1';
+            if ($manual && !empty($_SESSION['crawler']['running'])) throw new RuntimeException('Spider zuerst stoppen.');
+            if ($manual && ($_POST['reset'] ?? '') === '1') {
+                $_SESSION['size_state'] = ['settings'=>crawler_settings(), 'robots'=>[], 'rate_limited_hosts'=>[], 'last_request'=>0.0, 'log'=>[], 'cursor'=>0];
+            }
+            if ($manual) {
+                if (!isset($_SESSION['size_state'])) throw new RuntimeException('Größenermittlung nicht gestartet.');
+                $ms =& $_SESSION['size_state'];
+                $st=db()->prepare('SELECT id,media_url FROM media WHERE file_size IS NULL AND id>? ORDER BY id LIMIT 1');
+                $st->execute([$ms['cursor']]);
+                $row=$st->fetch();
+                if ($row) { $ms['cursor']=$row['id']; $ok=crawler_measure_size($ms,$row['media_url']); }
+            } else {
+                $ms =& $_SESSION['crawler'];
+                $url=array_key_first($ms['size_queue'] ?? []);
+                $row=$url!==null;
+                if ($row) { unset($ms['size_queue'][$url]); $ok=crawler_measure_size($ms,$url); }
+            }
+            echo json_encode(['success'=>true,'more'=>(bool)$row,'measured'=>$ok??false]);
+            exit;
+
         case 'status':
 
             break;
@@ -1187,6 +1241,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.2.3
+ * Version 1.2.9
  * ============================================================
  */
