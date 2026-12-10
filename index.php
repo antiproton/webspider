@@ -23,7 +23,7 @@
  * 1.2.12: Stabilitätsverbesserungen und Messstatus.
  * 1.2.13: ZIP-Mehrfachdownload.
  * 1.2.14: Gruppierte Medienverwaltung mit responsivem Layout.
- * 1.2.15: HTTP-Sicherheitsheader (erste Härtungsstufe).
+ * 1.2.15: HTTP-Sicherheitsheader, Anmeldeschutz und Session-Timeout.
  */
 declare(strict_types=1);
 require_once __DIR__.'/lib.php';
@@ -38,11 +38,11 @@ $error = ''; $msg = '';
 if ($_SERVER['REQUEST_METHOD']==='POST') {
     check_csrf();
     if (isset($_POST['login'])) {
-        if (is_string($_POST['password'] ?? null) && hash_equals((string)cfg()['admin_password'], $_POST['password'])) {
-            session_regenerate_id(true); $_SESSION['ok']=true; $_SESSION['csrf']=bin2hex(random_bytes(32));
+        $error = admin_login_attempt(is_string($_POST['password'] ?? null) ? $_POST['password'] : '');
+        if ($error === '') {
+            session_regenerate_id(true); $_SESSION['ok']=true; $_SESSION['last_activity']=time(); $_SESSION['csrf']=bin2hex(random_bytes(32));
             header('Location: index.php'); exit;
         }
-        $error='Passwort falsch.';
     }
     if (isset($_POST['logout'])) { $_SESSION=[]; session_destroy(); header('Location: index.php'); exit; }
 }
