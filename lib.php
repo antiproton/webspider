@@ -8,7 +8,7 @@
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
  * Version:      1.1.2
- * Ersteller:    Dr. R. Urban / ChatGPT
+ * Ersteller:    ChatGPT / Dr. R. Urban
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
  *
