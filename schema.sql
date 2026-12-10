@@ -1,0 +1,36 @@
+CREATE DATABASE IF NOT EXISTS webspider CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE webspider;
+
+CREATE TABLE IF NOT EXISTS seeds (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  url VARCHAR(2048) NOT NULL,
+  host VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_seed_url (url(500))
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS pages (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  url VARCHAR(2048) NOT NULL,
+  host VARCHAR(255) NOT NULL,
+  title VARCHAR(500) NULL,
+  status_code SMALLINT NULL,
+  crawled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_page_url (url(500)),
+  KEY idx_host (host)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS media (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  page_url VARCHAR(2048) NOT NULL,
+  media_url VARCHAR(2048) NOT NULL,
+  filename VARCHAR(255) NOT NULL,
+  extension VARCHAR(12) NOT NULL,
+  media_type VARCHAR(30) NOT NULL,
+  downloaded TINYINT(1) NOT NULL DEFAULT 0,
+  file_size BIGINT UNSIGNED NULL,
+  discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_media_url (media_url(500)),
+  KEY idx_type (media_type),
+  KEY idx_downloaded (downloaded)
+) ENGINE=InnoDB;
