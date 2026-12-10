@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.1.2
+ * Version:      1.1.3
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -36,7 +36,7 @@
  * 1.1.1 - 10.12.2026
  *         IP-Prüfung an PHP-Umgebung angepasst
  *
- * 1.1.2 - 10.12.2026
+ * 1.1.3 - 10.12.2026
  *         HTTP-Header und Retry-After erfasst
  *         Optionale kontrollierte Weiterleitungen
  *         Öffentliche IP-Bereiche strenger geprüft
@@ -418,7 +418,8 @@ function assert_public_host(string $host): void
 
 function safe_fetch_once(
     string $url,
-    int $maxBytes = 2_000_000
+    int $maxBytes = 2_000_000,
+    bool $head = false
 ): array
 {
     $url = normalize_url($url)
@@ -464,6 +465,7 @@ function safe_fetch_once(
         $options = [
 
             CURLOPT_RETURNTRANSFER => false,
+            CURLOPT_NOBODY => $head,
 
             // Keine automatischen Weiterleitungen.
 
@@ -505,7 +507,7 @@ function safe_fetch_once(
                 } elseif (str_contains($line, ':')) {
                     [$name, $value] = explode(':', $line, 2);
                     $name = strtolower(trim($name));
-                    if (in_array($name, ['location', 'retry-after'], true)) {
+                    if (in_array($name, ['location', 'retry-after', 'content-length', 'content-encoding'], true)) {
                         $headers[$name][] = trim($value);
                     }
                 }
@@ -889,6 +891,6 @@ function media_kind(string $ext): ?string
 
 /* ============================================================
  * Ende der Datei lib.php
- * Version 1.1.2
+ * Version 1.1.3
  * ============================================================
  */
