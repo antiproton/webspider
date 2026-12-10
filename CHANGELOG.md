@@ -1,5 +1,14 @@
 # Änderungshistorie – PHP WebSpider
 
+## Version 1.2.11 – Entwicklungsstand / Unreleased
+
+- 1.2.0–1.2.3: Keyword search, robots redirects, search-run associations, optional keyword filter.
+- 1.2.4–1.2.8: Live results, image previews, batch downloads, pagination, sorting and extension filters.
+- 1.2.9–1.2.11: File-size measurement, configurable robots policy for authorized sites, image dimensions and resolution filters.
+- Database migrations: migration_1_2_2.sql and migration_1_2_11.sql.
+- Updated example configuration and bilingual README.
+- Latest changes require further syntax and integration testing.
+
 ## Version 1.1.0 – in Entwicklung
 
 - Start- und Stoppfunktion im Browser
