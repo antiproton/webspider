@@ -3,7 +3,7 @@
  * Projekt: PHP WebSpider | Datei: index.php
  * Beschreibung: Browsersteuerung und Medienverwaltung
  * Erstellt am: 10.12.2026 | Geändert am: 10.12.2026
- * Version: 1.2.4 | Ersteller: Dr. R. Urban / ChatGPT
+ * Version: 1.2.5 | Ersteller: Dr. R. Urban / ChatGPT
  * Copyright (c) 2026 Dr. R. Urban | Lizenz: MIT
  * SPDX-License-Identifier: MIT
  * Repository: https://github.com/antiproton/webspider
@@ -13,6 +13,7 @@
  * 1.2.2: Suchlaufansicht und Datenbankbereinigung.
  * 1.2.3: Expliziter Suchmodus ohne Suchwortfilter.
  * 1.2.4: Automatische AJAX-Aktualisierung der Medien und Statistik.
+ * 1.2.5: Bildvorschau mit verzögertem Laden und vergrößerter Ansicht.
  */
 declare(strict_types=1);
 require_once __DIR__.'/lib.php';
@@ -74,14 +75,15 @@ if ($logged) {
     $stats=$pdo->query("SELECT COUNT(*) total, COALESCE(SUM(media_type='Bild'),0) images, COALESCE(SUM(media_type='MP4'),0) videos, COALESCE(SUM(media_type='Datei'),0) files FROM media")->fetch();
 }
 ?>
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PHP WebSpider 1.2.4</title>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PHP WebSpider 1.2.5</title>
 <style>
 *{box-sizing:border-box}body{font:15px Arial,sans-serif;background:#f0f3f7;color:#20242a;margin:0}.wrap{max-width:1250px;margin:25px auto;padding:0 16px}.panel{background:white;padding:22px;border-radius:10px;margin-bottom:18px;box-shadow:0 2px 12px #0001}h1{color:#185abc;margin:0}h2{margin-top:0;font-size:20px}.inline,.top{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.top{justify-content:space-between}input,select,button{padding:10px;border:1px solid #ccd2da;border-radius:6px;font:inherit}button{background:#185abc;color:white;border:0;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.start{background:#218838}.stop{background:#bd303d}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px;margin:15px 0}.stat{background:#f8fafc;border:1px solid #e0e5eb;border-radius:8px;padding:15px}.stat strong{display:block;color:#185abc;font-size:28px}.small{color:#687080;font-size:13px}.status{background:#eef3f8;padding:12px;border-radius:6px;overflow-wrap:anywhere}progress{width:100%;height:24px}pre{background:#17212b;color:#a6e3a1;padding:15px;height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}fieldset{border:1px solid #ddd;border-radius:8px;margin:12px 0;padding:14px}fieldset label{display:grid;gap:5px}input[type=url]{flex:1;min-width:220px}table{width:100%;border-collapse:collapse}td,th{padding:12px;border-bottom:1px solid #eee;text-align:left}a{color:#185abc;overflow-wrap:anywhere}.tablewrap{overflow:auto}.login{max-width:400px;margin:10vh auto}footer{text-align:center;color:#687080;padding:15px}
+.thumb{width:100px;height:76px;object-fit:contain;background:#eef3f8;border-radius:4px}.previewButton{background:transparent;padding:0;color:#185abc}.previewDialog{max-width:95vw;max-height:95vh;border:0;border-radius:10px;padding:18px}.previewDialog::backdrop{background:#000b}.previewDialog img{display:block;max-width:85vw;max-height:75vh;object-fit:contain;margin:12px auto}.previewDialog p{overflow-wrap:anywhere}
 </style></head><body><main class="wrap">
 <?php if (!$logged): ?>
 <section class="panel login"><h1>PHP WebSpider</h1><p>Administrator-Anmeldung</p><p><?=e($error)?></p><form method="post"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><input type="password" name="password" autocomplete="current-password" required><button name="login" value="1">Anmelden</button></form></section>
 <?php else: ?>
-<section class="panel top"><div><h1>PHP WebSpider</h1><span class="small">Media Search Engine – Version 1.2.4</span></div><form method="post"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><button name="logout" value="1">Abmelden</button></form></section>
+<section class="panel top"><div><h1>PHP WebSpider</h1><span class="small">Media Search Engine – Version 1.2.5</span></div><form method="post"><input type="hidden" name="csrf" value="<?=e($csrf)?>"><button name="logout" value="1">Abmelden</button></form></section>
 <section class="panel" id="databaseStats"><h2>Datenbankstatistik</h2><div class="stats"><?php foreach(['total'=>'Medien insgesamt','images'=>'Bilder','videos'=>'MP4-Videos','files'=>'Dateien'] as $k=>$label): ?><div class="stat"><strong><?=(int)$stats[$k]?></strong><?=e($label)?></div><?php endforeach;?></div></section>
 <section class="panel"><h2>Crawler-Steuerung</h2><div class="status" id="crawlerStatus">Spider bereit.</div><div class="stats"><?php foreach(['pages'=>'Webseiten','images'=>'Neue Bilder','videos'=>'Neue MP4-Videos','files'=>'Neue Dateien','errors'=>'Fehler','blocked'=>'Blockiert','pending'=>'Warteschlange'] as $k=>$label): ?><div class="stat"><strong id="<?=$k?>">0</strong><?=e($label)?></div><?php endforeach;?></div>
 <strong>Suchfortschritt <span id="percent">0 %</span></strong><progress id="progressBar" max="100" value="0"></progress><p>Laufzeit: <strong id="elapsed">00:00:00</strong></p><p>Zuletzt bearbeitete Webseite:</p><div class="status" id="currentUrl">Keine</div>
@@ -103,8 +105,9 @@ if ($logged) {
 <button class="stop" name="clear_media" value="1" disabled>Medieneinträge löschen</button>
 <button class="stop" name="clear_pages" value="1" disabled>Webseiten zurücksetzen</button></form>
 <p class="small">Startadressen und heruntergeladene Dateien bleiben erhalten. Gelöschte Medieneinträge können nicht wiederhergestellt werden.</p></section>
-<section class="panel" id="mediaPanel"><h2>Gefundene Medien</h2><form id="mediaFilters" method="get" class="inline"><select name="scope"><option value="all" <?= $scope==='all'?'selected':''?>>Alle Ergebnisse</option><option value="latest" <?= $scope==='latest'?'selected':''?>>Letzter Suchlauf</option></select><input name="q" value="<?=e($q)?>" placeholder="Suchbegriff oder Dateiname"><select name="type"><option value="">Alle Dateitypen</option><?php foreach(['Bild','Datei','MP4'] as $t):?><option <?= $type===$t?'selected':''?>><?=e($t)?></option><?php endforeach;?></select><button>Suchen</button><a id="resetMediaFilters" href="index.php">Filter zurücksetzen</a></form><p id="mediaRefreshStatus" class="small" role="status"></p><p id="mediaCount" class="small">Angezeigte Treffer: <?=count($items)?> (maximal 300)</p><div class="tablewrap"><table><thead><tr><th>Typ</th><th>Dateiname</th><th>Größe</th><th>Fundseite</th><th>Status</th><th>Aktion</th></tr></thead><tbody id="mediaRows"><?php foreach($items as $it):?><tr><td><?=e($it['media_type'])?></td><td><?=e($it['filename'])?></td><td><?= $it['file_size']===null?'Unbekannt':number_format((float)$it['file_size']/1048576,2,',','.').' MiB'?></td><td><?php if($u=normalize_url($it['page_url'])):?><a href="<?=e($u)?>" target="_blank" rel="noopener noreferrer">Öffnen</a><?php endif;?></td><td><?=(int)$it['downloaded']===1?'Gespeichert':'Gefunden'?></td><td><a href="download.php?id=<?=(int)$it['id']?>">Download</a></td></tr><?php endforeach;?><?php if(!$items):?><tr><td colspan="6">Keine Medien gefunden.</td></tr><?php endif;?></tbody></table></div></section>
-<footer>PHP WebSpider 1.2.4 | Copyright 2026 Dr. R. Urban | MIT | <a href="https://github.com/antiproton/webspider">GitHub</a></footer>
+<section class="panel" id="mediaPanel"><h2>Gefundene Medien</h2><form id="mediaFilters" method="get" class="inline"><select name="scope"><option value="all" <?= $scope==='all'?'selected':''?>>Alle Ergebnisse</option><option value="latest" <?= $scope==='latest'?'selected':''?>>Letzter Suchlauf</option></select><input name="q" value="<?=e($q)?>" placeholder="Suchbegriff oder Dateiname"><select name="type"><option value="">Alle Dateitypen</option><?php foreach(['Bild','Datei','MP4'] as $t):?><option <?= $type===$t?'selected':''?>><?=e($t)?></option><?php endforeach;?></select><button>Suchen</button><a id="resetMediaFilters" href="index.php">Filter zurücksetzen</a></form><p id="mediaRefreshStatus" class="small" role="status"></p><p id="mediaCount" class="small">Angezeigte Treffer: <?=count($items)?> (maximal 300)</p><div class="tablewrap"><table><thead><tr><th>Vorschau</th><th>Typ</th><th>Dateiname</th><th>Größe</th><th>Fundseite</th><th>Status</th><th>Aktion</th></tr></thead><tbody id="mediaRows"><?php foreach($items as $it):?><tr><td><?php if($it['media_type']==='Bild' && ($previewUrl=normalize_url($it['media_url']))):?><button type="button" class="previewButton" data-preview="<?=e($previewUrl)?>" data-filename="<?=e($it['filename'])?>" title="Bild vergrößern"><img class="thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="<?=e($previewUrl)?>" alt="Vorschau"></button><?php else:?>–<?php endif;?></td><td><?=e($it['media_type'])?></td><td><?=e($it['filename'])?></td><td><?= $it['file_size']===null?'Unbekannt':number_format((float)$it['file_size']/1048576,2,',','.').' MiB'?></td><td><?php if($u=normalize_url($it['page_url'])):?><a href="<?=e($u)?>" target="_blank" rel="noopener noreferrer">Öffnen</a><?php endif;?></td><td><?=(int)$it['downloaded']===1?'Gespeichert':'Gefunden'?></td><td><a href="download.php?id=<?=(int)$it['id']?>">Download</a></td></tr><?php endforeach;?><?php if(!$items):?><tr><td colspan="7">Keine Medien gefunden.</td></tr><?php endif;?></tbody></table></div></section>
+<dialog id="previewDialog" class="previewDialog"><div class="top"><strong id="previewFilename"></strong><button type="button" id="closePreview">Schließen</button></div><img id="previewImage" referrerpolicy="no-referrer" alt="Bildvorschau"><p id="previewError" role="status"></p></dialog>
+<footer>PHP WebSpider 1.2.5 | Copyright 2026 Dr. R. Urban | MIT | <a href="https://github.com/antiproton/webspider">GitHub</a></footer>
 <script>
 'use strict';
 const csrf=<?=json_encode($csrf,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT)?>;
@@ -113,6 +116,17 @@ let running=false,busy=false,stopRequested=false,timer=null,known=false;
 function buttons(){ $('keywords').disabled=$('keyword_mode').value==='none'; for(const b of document.querySelectorAll('#cleanupForm button'))b.disabled=!known||running||busy||stopRequested; $('startButton').disabled=!known||running||busy||stopRequested; $('stopButton').disabled=!running||stopRequested; $('settings').disabled=!known||running||busy||stopRequested; }
 async function request(action,params={}){const r=await fetch('crawler.php',{method:'POST',credentials:'same-origin',cache:'no-store',body:new URLSearchParams({csrf,action,...params})});let j;try{j=await r.json()}catch{throw Error('Keine gültige JSON-Antwort. HTTP '+r.status)}if(!r.ok||!j.success)throw Error(j.error||'HTTP '+r.status);return j.status;}
 function render(s){known=true;running=!!s?.running;if(!s){$('crawlerStatus').textContent='Spider bereit.';return;}for(const k of ['pages','images','videos','files','errors','blocked','pending'])$(k).textContent=s[k]??0;const p=Math.min(100,Math.max(0,Number(s.progress)||0));$('progressBar').value=p;$('percent').textContent=p+' %';const t=Math.max(0,Number(s.elapsed)||0);$('elapsed').textContent=[Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':');$('currentUrl').textContent=s.current_url||'Keine';$('crawlerStatus').textContent=stopRequested?'Spider wird gestoppt ...':running?'Spider läuft ...':'Suchvorgang beendet.';if(s.settings){for(const k of keys)$(k).value=s.settings[k];$('keywords').value=s.settings.keywords??'';$('keyword_mode').value=s.settings.keyword_mode??'or';const types=(s.settings.media_types??'Bild,MP4,Datei').split(',');for(const [id,type] of Object.entries({type_image:'Bild',type_video:'MP4',type_file:'Datei'}))$(id).checked=types.includes(type);}if(typeof s.external==='boolean')$('external').checked=s.external;if(Array.isArray(s.log)){$('log').textContent=s.log.map(x=>'['+x.time+'] '+x.message).join('\n');$('log').scrollTop=$('log').scrollHeight;}}
+$('mediaRows').addEventListener('click',e=>{
+    const b=e.target.closest('button[data-preview]');
+    if(!b)return;
+    $('previewFilename').textContent=b.dataset.filename;
+    $('previewError').textContent='';
+    $('previewImage').src=b.dataset.preview;
+    $('previewDialog').showModal();
+});
+$('previewImage').onerror=()=>{$('previewError').textContent='Bild konnte nicht geladen werden. Der Download kann separat versucht werden.';};
+$('closePreview').onclick=()=>$('previewDialog').close();
+$('previewDialog').addEventListener('close',()=>{$('previewImage').removeAttribute('src');});
 let mediaBusy=false, mediaPending=false, lastMediaRefresh=0;
 let activeFilters=new URLSearchParams(new FormData($('mediaFilters')));
 async function refreshMedia(force=false){
