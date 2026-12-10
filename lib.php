@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.1.0
+ * Version:      1.1.2
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -32,6 +32,14 @@
  *         DNS-Rebinding-Schutz ergänzt
  *         HTTP-Abrufe abgesichert
  *         Session-Sicherheit verbessert
+ *
+ * 1.1.1 - 10.12.2026
+ *         IP-Prüfung an PHP-Umgebung angepasst
+ *
+ * 1.1.2 - 10.12.2026
+ *         HTTP-Header und Retry-After erfasst
+ *         Optionale kontrollierte Weiterleitungen
+ *         Öffentliche IP-Bereiche strenger geprüft
  *
  * ============================================================
  */
@@ -283,14 +291,42 @@ function normalize_url(string $url): ?string
 
 
 
+function ip_in_prefix(string $ip, string $network, int $bits): bool
+{
+    $a = inet_pton($ip);
+    $b = inet_pton($network);
+    if ($a === false || $b === false || strlen($a) !== strlen($b)) {
+        return false;
+    }
+    $whole = intdiv($bits, 8);
+    $rest = $bits % 8;
+    if (substr($a, 0, $whole) !== substr($b, 0, $whole)) {
+        return false;
+    }
+    return $rest === 0 || ((ord($a[$whole]) ^ ord($b[$whole])) & (255 << (8 - $rest))) === 0;
+}
+
 function is_public_ip(string $ip): bool
 {
-    return filter_var(
-        $ip,
-        FILTER_VALIDATE_IP,
-        FILTER_FLAG_NO_PRIV_RANGE |
-        FILTER_FLAG_NO_RES_RANGE
-    ) !== false;
+    if (!filter_var($ip, FILTER_VALIDATE_IP,
+        FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+        return false;
+    }
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        foreach ([['0.0.0.0',8], ['100.64.0.0',10], ['192.0.0.0',24],
+            ['192.0.2.0',24], ['192.88.99.0',24], ['198.18.0.0',15],
+            ['198.51.100.0',24], ['203.0.113.0',24], ['224.0.0.0',4],
+            ['240.0.0.0',4]] as [$network, $bits]) {
+            if (ip_in_prefix($ip, $network, $bits)) return false;
+        }
+        return true;
+    }
+    // IPv6 wird nur bei der DNS-Prüfung berücksichtigt, nicht verbunden.
+    return ip_in_prefix($ip, '2000::', 3)
+        && !ip_in_prefix($ip, '2001::', 23)
+        && !ip_in_prefix($ip, '2001:db8::', 32)
+        && !ip_in_prefix($ip, '2002::', 16)
+        && !ip_in_prefix($ip, '3fff::', 20);
 }
 
 
@@ -380,7 +416,7 @@ function assert_public_host(string $host): void
  * Sicherer HTTP-Abruf
  * ============================================================ */
 
-function safe_fetch(
+function safe_fetch_once(
     string $url,
     int $maxBytes = 2_000_000
 ): array
@@ -418,6 +454,7 @@ function safe_fetch(
         );
     }
 
+    $headers = [];
     $body = '';
     $receivedBytes = 0;
     $limitExceeded = false;
@@ -461,6 +498,19 @@ function safe_fetch(
             CURLOPT_RESOLVE => [
                 $host . ':' . $port . ':' . $ip
             ],
+
+            CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$headers): int {
+                if (preg_match('~^HTTP/\S+\s+\d{3}~i', $line)) {
+                    $headers = [];
+                } elseif (str_contains($line, ':')) {
+                    [$name, $value] = explode(':', $line, 2);
+                    $name = strtolower(trim($name));
+                    if (in_array($name, ['location', 'retry-after'], true)) {
+                        $headers[$name][] = trim($value);
+                    }
+                }
+                return strlen($line);
+            },
 
             CURLOPT_WRITEFUNCTION =>
                 function (
@@ -556,12 +606,70 @@ function safe_fetch(
             'status'       => $status,
             'content_type' => $contentType,
             'size'         => $receivedBytes,
-            'url'          => $url
+            'url'          => $url,
+            'headers'      => $headers,
+            'retry_after'  => retry_after_seconds($headers['retry-after'][0] ?? null)
         ];
 
     } finally {
 
         curl_close($ch);
+    }
+}
+
+
+/* ============================================================
+ * Retry-After und kontrollierte Weiterleitungen
+ * ============================================================ */
+
+function retry_after_seconds(?string $value, ?int $now = null): ?int
+{
+    if ($value === null || trim($value) === '') return null;
+    $value = trim($value);
+    if (ctype_digit($value)) return (int) $value;
+    $date = DateTimeImmutable::createFromFormat('!D, d M Y H:i:s \G\M\T', $value, new DateTimeZone('UTC'));
+    if ($date === false || $date->format('D, d M Y H:i:s \G\M\T') !== $value) return null;
+    return max(0, $date->getTimestamp() - ($now ?? time()));
+}
+
+/**
+ * Ohne Freigabe-Callback keine Weiterleitung. Der Aufrufer muss
+ * Domainregeln, robots.txt und Abrufabstände je Ziel durchsetzen.
+ */
+function safe_fetch(
+    string $url,
+    int $maxBytes = 2_000_000,
+    ?callable $allowRedirect = null,
+    int $maxRedirects = 5
+): array {
+    $url = normalize_url($url) ?? throw new RuntimeException('Ungültige URL.');
+    $maxRedirects = max(0, min(5, $maxRedirects));
+    $seen = [];
+    $chain = [];
+    while (true) {
+        if (isset($seen[$url])) throw new RuntimeException('Weiterleitungsschleife.');
+        $seen[$url] = true;
+        $response = safe_fetch_once($url, $maxBytes);
+        $response['redirects'] = $chain;
+        if ($allowRedirect === null || !in_array($response['status'], [301,302,303,307,308], true)) {
+            return $response;
+        }
+        $locations = $response['headers']['location'] ?? [];
+        if (count($locations) !== 1) throw new RuntimeException('Ungültiger Location-Header.');
+        if (count($chain) >= $maxRedirects) throw new RuntimeException('Zu viele Weiterleitungen.');
+        $location = $locations[0];
+        if (preg_match('/[\x00-\x20\x7f]/', $location) || str_contains($location, chr(92))) {
+            throw new RuntimeException('Ungültiges Weiterleitungsziel.');
+        }
+        // HTTP-Header sind keine HTML-Attribute: keine Entity-Dekodierung.
+        $next = absolute_url($url, $location, false);
+        if ($next === null || isset($seen[$next])) throw new RuntimeException('Ungültiges Ziel oder Weiterleitungsschleife.');
+        if (str_starts_with($url, 'https://') && !str_starts_with($next, 'https://')) {
+            throw new RuntimeException('HTTPS-Downgrade blockiert.');
+        }
+        if (!$allowRedirect($url, $next, $response)) return $response;
+        $chain[] = ['from' => $url, 'to' => $next, 'status' => $response['status']];
+        $url = $next;
     }
 }
 
@@ -619,15 +727,16 @@ function normalize_path(string $path): string
 
 function absolute_url(
     string $base,
-    string $href
+    string $href,
+    bool $decodeHtml = true
 ): ?string
 {
     $href = trim(
-        html_entity_decode(
+        $decodeHtml ? html_entity_decode(
             $href,
             ENT_QUOTES | ENT_HTML5,
             'UTF-8'
-        )
+        ) : $href
     );
 
     if (
@@ -780,6 +889,6 @@ function media_kind(string $ext): ?string
 
 /* ============================================================
  * Ende der Datei lib.php
- * Version 1.1.0
+ * Version 1.1.2
  * ============================================================
  */

@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.1.0
+ * Version:      1.1.3
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -34,6 +34,18 @@
  *         Fehlerprotokollierung
  *         Domainübergreifende Suche vorbereitet
  *
+ * 1.1.1 - 10.12.2026
+ *         HTTP 429: Host für den Suchlauf sperren
+ *         robots.txt-Abruffehler genauer protokollieren
+ *         CLI-Fortschritt und Protokoll verbessert
+ *
+ * 1.1.3 - 10.12.2026
+ *         Validierte Suchparameter pro Suchlauf.
+ *
+ * 1.1.2 - 10.12.2026
+ *         Kontrollierte Weiterleitungen und Retry-After
+ *         HTTP 429/503 und Host-Ausschlussliste
+ *
  * ============================================================
  */
 
@@ -46,8 +58,22 @@ require_once __DIR__ . '/lib.php';
  * Neuen Suchvorgang initialisieren
  * ============================================================ */
 
+function crawler_settings(array $input = []): array
+{
+    $settings = [];
+    foreach (['max_pages_per_run' => [1,1000], 'max_depth' => [0,5], 'delay_ms' => [1000,10000]] as $key => [$min,$max]) {
+        $value = filter_var($input[$key] ?? cfg()[$key], FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => $min, 'max_range' => $max]]);
+        if ($value === false) {
+            throw new InvalidArgumentException('Ungültiger Suchparameter: ' . $key);
+        }
+        $settings[$key] = $value;
+    }
+    return $settings;
+}
+
 function crawler_init(
-    bool $external = false
+    bool $external = false, array $input = []
 ): array
 {
     $pdo = db();
@@ -77,6 +103,7 @@ function crawler_init(
     }
 
     return [
+        'settings'    => crawler_settings($input),
         'running'     => count($queue) > 0,
         'started_at'  => time(),
         'finished_at' => null,
@@ -86,6 +113,7 @@ function crawler_init(
         'queued'      => $queued,
         'seen'        => [],
         'robots'      => [],
+        'rate_limited_hosts' => [],
         'last_request'=> 0.0,
         'pages'       => 0,
         'processed'   => 0,
@@ -125,15 +153,35 @@ function crawler_log(
  * HTTP-Abruf mit Wartezeit
  * ============================================================ */
 
+function crawler_excluded(string $host): bool
+{
+    $host = strtolower(rtrim($host, '.'));
+    foreach ((array) (cfg()['excluded_domains'] ?? []) as $entry) {
+        $entry = strtolower(trim((string) $entry, " .\t\r\n"));
+        if ($entry !== '' && ($host === $entry || str_ends_with($host, '.' . $entry))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+class CrawlerBlocked extends RuntimeException {}
+
 function crawler_fetch(
     array &$state,
     string $url,
     int $maxBytes
 ): array
 {
+    $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+    if (crawler_excluded($host) || isset($state['rate_limited_hosts'][$host])) {
+        throw new CrawlerBlocked('Host ausgeschlossen oder vorübergehend gesperrt: ' . $host);
+    }
+
     $delay = max(
         1000,
-        (int) cfg()['delay_ms']
+        (int) ($state['settings']['delay_ms'] ?? cfg()['delay_ms'])
     ) / 1000;
 
     $elapsed =
@@ -148,7 +196,17 @@ function crawler_fetch(
 
     try {
 
-        return safe_fetch($url, $maxBytes);
+        $response = safe_fetch($url, $maxBytes);
+
+        $code = (int) $response['status'];
+        if (in_array($code, [429, 503], true)) {
+            $state['rate_limited_hosts'][$host] = $code;
+            $retry = $response['retry_after'] ?? null;
+            crawler_log($state, 'HTTP ' . $code . ': Host für diesen Suchlauf gesperrt: ' . $host .
+                ($retry === null ? '' : ' | Retry-After: ' . $retry . ' Sekunden'));
+        }
+
+        return $response;
 
     } finally {
 
@@ -156,6 +214,45 @@ function crawler_fetch(
     }
 }
 
+
+/* Weiterleitungen einzeln abrufen, damit jeder Abruf gedrosselt wird. */
+function crawler_fetch_page(array &$state, string $url, int $maxBytes): array
+{
+    $seen = [];
+    $initialHost = parse_url($url, PHP_URL_HOST);
+    for ($hop = 0; $hop <= 5; $hop++) {
+        if (isset($seen[$url])) {
+            throw new RuntimeException('Weiterleitungsschleife.');
+        }
+        $seen[$url] = true;
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        if (crawler_excluded($host) || isset($state['rate_limited_hosts'][$host]) ||
+            (!$state['external'] && $host !== $initialHost)) {
+            throw new CrawlerBlocked('Weiterleitungsziel nicht erlaubt: ' . $url);
+        }
+        if (!robots_allows($url, $state)) {
+            throw new CrawlerBlocked('robots.txt blockiert oder nicht verfügbar: ' . $url);
+        }
+        $response = crawler_fetch($state, $url, $maxBytes);
+        if (!in_array((int) $response['status'], [301,302,303,307,308], true)) {
+            return $response;
+        }
+        if ($hop === 5) throw new RuntimeException('Zu viele Weiterleitungen.');
+        $locations = $response['headers']['location'] ?? [];
+        if (count($locations) !== 1) throw new RuntimeException('Ungültiger Location-Header.');
+        $location = $locations[0];
+        if (preg_match('/[\x00-\x20\x7f]/', $location) || str_contains($location, chr(92))) {
+            throw new RuntimeException('Ungültiges Weiterleitungsziel.');
+        }
+        $next = absolute_url($url, $location, false);
+        if ($next === null || (str_starts_with($url, 'https://') && !str_starts_with($next, 'https://'))) {
+            throw new CrawlerBlocked('Unsicheres Weiterleitungsziel.');
+        }
+        crawler_log($state, 'HTTP ' . $response['status'] . ' Weiterleitung: ' . $url . ' -> ' . $next);
+        $url = $next;
+    }
+    throw new RuntimeException('Zu viele Weiterleitungen.');
+}
 
 /* ============================================================
  * robots.txt überprüfen
@@ -204,6 +301,7 @@ function robots_allows(
             } else {
 
                 $state['robots'][$origin] = false;
+                crawler_log($state, 'robots.txt: HTTP ' . $status . ' - ' . $origin);
             }
 
         } catch (Throwable $e) {
@@ -212,6 +310,7 @@ function robots_allows(
             // wird vorsichtshalber nicht gecrawlt.
 
             $state['robots'][$origin] = false;
+            crawler_log($state, 'robots.txt nicht abrufbar: ' . $origin . ' - ' . $e->getMessage());
         }
     }
 
@@ -466,7 +565,7 @@ function crawler_enqueue(
     array $item
 ): void
 {
-    if ($item['depth'] >= (int) cfg()['max_depth']) {
+    if ($item['depth'] >= (int) ($state['settings']['max_depth'] ?? cfg()['max_depth'])) {
         return;
     }
 
@@ -482,7 +581,7 @@ function crawler_enqueue(
 
     $host = parse_url($url, PHP_URL_HOST);
 
-    if (!$host) {
+    if (!$host || crawler_excluded($host)) {
         return;
     }
 
@@ -515,7 +614,7 @@ function crawler_step(array &$state): void
 
     $limit = max(
         1,
-        (int) cfg()['max_pages_per_run']
+        (int) ($state['settings']['max_pages_per_run'] ?? cfg()['max_pages_per_run'])
     );
 
     if (
@@ -536,28 +635,17 @@ function crawler_step(array &$state): void
     $state['processed']++;
 
     $state['seen'][$url] = true;
+    $host = strtolower((string) $item['host']);
 
     try {
-
-        if (!robots_allows($url, $state)) {
-
-            $state['blocked']++;
-
-            crawler_log(
-                $state,
-                'robots.txt blockiert: ' . $url
-            );
-
-            return;
+        $response = crawler_fetch_page($state, $url, 2000000);
+        $url = $response['url'];
+        $item['host'] = (string) parse_url($url, PHP_URL_HOST);
+        $state['current_url'] = $url;
+        $status = (int) $response['status'];
+        if (in_array($status, [429, 503], true)) {
+            throw new CrawlerBlocked('HTTP ' . $status . ': ' . $url);
         }
-
-        $response = crawler_fetch(
-            $state,
-            $url,
-            2000000
-        );
-
-        $status = $response['status'];
 
         if ($status < 200 || $status >= 300) {
 
@@ -660,6 +748,10 @@ function crawler_step(array &$state): void
                     continue;
                 }
 
+                if (crawler_excluded((string) parse_url($found, PHP_URL_HOST))) {
+                    continue;
+                }
+
                 $extension = ext_of($found);
 
                 $kind = media_kind($extension);
@@ -696,6 +788,10 @@ function crawler_step(array &$state): void
             $state,
             'OK: ' . $url
         );
+
+    } catch (CrawlerBlocked $e) {
+        $state['blocked']++;
+        crawler_log($state, 'Übersprungen: ' . $e->getMessage());
 
     } catch (Throwable $e) {
 
@@ -749,7 +845,7 @@ function crawler_status(array $state): array
 
     $limit = max(
         1,
-        (int) cfg()['max_pages_per_run']
+        (int) ($state['settings']['max_pages_per_run'] ?? cfg()['max_pages_per_run'])
     );
 
     $total = max(
@@ -769,6 +865,8 @@ function crawler_status(array $state): array
     );
 
     return [
+        'settings'    => $state['settings'] ?? crawler_settings(),
+        'external'    => $state['external'],
         'running'     => $state['running'],
         'current_url' => $state['current_url'],
         'pages'       => $state['pages'],
@@ -795,7 +893,7 @@ function crawler_status(array $state): array
 
 if (PHP_SAPI === 'cli') {
 
-    echo "PHP WebSpider 1.1.0\n";
+    echo "PHP WebSpider 1.1.3\n";
     echo "===================\n\n";
 
     $state = crawler_init(
@@ -805,6 +903,11 @@ if (PHP_SAPI === 'cli') {
     while ($state['running']) {
 
         $previous = $state['processed'];
+        $previousLog = $state['log'];
+        $next = $state['queue'][0]['url'] ?? '';
+        if ($next !== '') {
+            echo 'Bearbeite: ' . $next . "\n";
+        }
 
         crawler_step($state);
 
@@ -821,10 +924,14 @@ if (PHP_SAPI === 'cli') {
                 $status['errors']
             );
 
-            $last = end($state['log']);
-
-            if ($last) {
-                echo $last['message'] . "\n";
+            // Überlappung mit dem begrenzten Protokoll bestimmen.
+            $overlap = min(count($previousLog), count($state['log']));
+            while ($overlap > 0 &&
+                array_slice($previousLog, -$overlap) !== array_slice($state['log'], 0, $overlap)) {
+                $overlap--;
+            }
+            foreach (array_slice($state['log'], $overlap) as $entry) {
+                echo $entry['time'] . ' ' . $entry['message'] . "\n";
             }
         }
     }
@@ -899,7 +1006,7 @@ try {
                 ($_POST['external'] ?? '') === '1';
 
             $_SESSION['crawler'] =
-                crawler_init($external);
+                crawler_init($external, $_POST);
 
             crawler_log(
                 $_SESSION['crawler'],
@@ -986,6 +1093,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.1.0
+ * Version 1.1.3
  * ============================================================
  */
