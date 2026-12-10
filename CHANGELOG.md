@@ -1,5 +1,10 @@
 # Änderungshistorie – PHP WebSpider
 
+## Version 1.2.14 – Unreleased
+
+- Grouped media controls, clearer button hierarchy and responsive layout.
+- No database or backend changes. Browser testing pending.
+
 ## Version 1.2.13 – Unreleased
 
 - ZIP batch download with cached file reuse, temporary archive cleanup and error report.
