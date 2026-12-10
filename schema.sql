@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS media (
 ) ENGINE=InnoDB;
 
 -- PHP WebSpider | Version 1.1.0 | 10.12.2026
--- Dr. R. Urban / ChatGPT | Copyright (c) 2026 Dr. R. Urban
+-- ChatGPT / Dr. R. Urban | Copyright (c) 2026 Dr. R. Urban
 -- SPDX-License-Identifier: MIT
 -- Suchlaufzuordnung; wiederholt ausführbar.
 CREATE TABLE IF NOT EXISTS search_runs (
