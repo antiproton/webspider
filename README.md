@@ -53,6 +53,6 @@ Nur eigene oder ausdrücklich freigegebene Webseiten durchsuchen. Urheberrechte,
 
 ## Author / Autor
 
-Dr. R. Urban — development assistance by ChatGPT.
+ChatGPT / Dr. R. Urban.
 
 Copyright (c) 2026 Dr. R. Urban. Licensed under the [MIT License](LICENSE).
