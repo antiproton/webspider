@@ -1,10 +1,11 @@
 <?php
 /**
  * PHP WebSpider – ZIP-Mehrfachdownload
- * Version: 1.0.0 | Erstellt/Geändert: 10.12.2026
+ * Version: 1.0.1 | Erstellt/Geändert: 10.12.2026
  * Ersteller: ChatGPT / Dr. R. Urban
  * Copyright (c) 2026 Dr. R. Urban
  * SPDX-License-Identifier: MIT
+ * 1.0.1: Kompatible Array-Prüfung ohne array_is_list().
  * 1.0.0: Begrenzter ZIP-Download mit Fehlerbericht.
  */
 declare(strict_types=1);
@@ -21,7 +22,7 @@ $c=cfg();
 $maxFiles=max(1,min(200,(int)($c['zip_max_files']??50)));
 $maxBytes=max(1,min(1024*1024*1024,(int)($c['zip_max_bytes']??500*1024*1024)));
 $ids=json_decode(is_string($_POST['ids']??null)?$_POST['ids']:'',true);
-if (!is_array($ids)||!array_is_list($ids)||!count($ids)||count($ids)>$maxFiles) { http_response_code(400); exit('Ungültige Auswahl oder zu viele Dateien.'); }
+if (!is_array($ids)||array_keys($ids)!==range(0,count($ids)-1)||!count($ids)||count($ids)>$maxFiles) { http_response_code(400); exit('Ungültige Auswahl oder zu viele Dateien.'); }
 foreach($ids as $id) if (!is_string($id)||!ctype_digit($id)||!filter_var($id,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]])) { http_response_code(400); exit('Ungültige Datei-ID.'); }
 $ids=array_unique($ids);
 $dir=null;$zip=null;$opened=false;$files=[];$locks=[];$errors=[];$total=0;$added=0;
