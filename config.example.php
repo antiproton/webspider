@@ -7,7 +7,7 @@ declare(strict_types=1);
  * Version: 1.1.0
  * Erstellt: 10.12.2026
  * Geändert: 10.12.2026
- * Autoren: Dr. R. Urban / ChatGPT
+ * Autoren: ChatGPT / Dr. R. Urban
  * Copyright (c) 2026 Dr. R. Urban
  * SPDX-License-Identifier: MIT
  *
