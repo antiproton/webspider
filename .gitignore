@@ -1,0 +1,23 @@
+# Persönliche Konfiguration
+/config.php
+/.env
+
+# Heruntergeladene Dateien
+/downloads/*
+/data/*
+
+# Protokolldateien
+*.log
+
+# Temporäre Dateien
+*.tmp
+*.part
+
+# Entwicklungsumgebungen
+/.idea/
+/.vscode/
+
+# Windows-Systemdateien
+Thumbs.db
+Desktop.ini
+
