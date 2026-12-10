@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS media (
   media_type VARCHAR(30) NOT NULL,
   downloaded TINYINT(1) NOT NULL DEFAULT 0,
   file_size BIGINT UNSIGNED NULL,
+  image_width INT UNSIGNED NULL,
+  image_height INT UNSIGNED NULL,
   discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_media_url (media_url(500)),
   KEY idx_type (media_type),
