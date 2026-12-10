@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.2.9
+ * Version:      1.2.10
  * Ersteller:    Dr. R. Urban / ChatGPT
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -22,6 +22,9 @@
  * ============================================================
  *
  * Änderungshistorie:
+ *
+ * 1.2.10 - 10.12.2026
+ *          Optionale robots.txt-Prüfung für autorisierte Webseiten.
  *
  * 1.0.0 - 10.12.2026
  *         Ersterstellung
@@ -95,6 +98,7 @@ function crawler_settings(array $input = []): array
     if (count($terms) > 20 || array_diff($types, ['Bild','MP4','Datei'])) {
         throw new InvalidArgumentException('Ungültige Suchbegriffe oder Medientypen.');
     }
+    $settings['respect_robots'] = ($input['respect_robots'] ?? '1') !== '0';
     $settings['measure_size'] = ($input['measure_size'] ?? '') === '1';
     $settings['keywords'] = implode(', ', $terms);
     $settings['keyword_mode'] = $mode;
@@ -299,6 +303,7 @@ function robots_allows(
     array &$state
 ): bool
 {
+    if (($state['settings']['respect_robots'] ?? true) === false) return true;
     $p = parse_url($url);
 
     if (!$p || empty($p['host'])) {
@@ -1019,7 +1024,7 @@ function crawler_status(array $state): array
 
 if (PHP_SAPI === 'cli') {
 
-    echo "PHP WebSpider 1.2.9\n";
+    echo "PHP WebSpider 1.2.10\n";
     echo "===================\n\n";
 
     $state = crawler_init(
@@ -1177,7 +1182,7 @@ try {
             $manual = ($_POST['manual'] ?? '') === '1';
             if ($manual && !empty($_SESSION['crawler']['running'])) throw new RuntimeException('Spider zuerst stoppen.');
             if ($manual && ($_POST['reset'] ?? '') === '1') {
-                $_SESSION['size_state'] = ['settings'=>crawler_settings(), 'robots'=>[], 'rate_limited_hosts'=>[], 'last_request'=>0.0, 'log'=>[], 'cursor'=>0];
+                $_SESSION['size_state'] = ['settings'=>crawler_settings(['respect_robots'=>$_POST['respect_robots'] ?? '1']), 'robots'=>[], 'rate_limited_hosts'=>[], 'last_request'=>0.0, 'log'=>[], 'cursor'=>0];
             }
             if ($manual) {
                 if (!isset($_SESSION['size_state'])) throw new RuntimeException('Größenermittlung nicht gestartet.');
@@ -1241,6 +1246,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.2.9
+ * Version 1.2.10
  * ============================================================
  */
