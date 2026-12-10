@@ -21,3 +21,6 @@
 Thumbs.db
 Desktop.ini
 
+
+!/downloads/.htaccess
+!/data/.htaccess
