@@ -7,7 +7,7 @@
  *
  * Erstellt am:  10.12.2026
  * Geändert am:  10.12.2026
- * Version:      1.2.11
+ * Version:      1.2.12
  * Ersteller:    ChatGPT / Dr. R. Urban
  * Copyright:    (c) 2026 Dr. R. Urban
  * Lizenz:       MIT
@@ -23,6 +23,8 @@
  *
  * Änderungshistorie:
  *
+ * 1.2.12 - 10.12.2026
+ *          Begrenzte Bilddaten, Messsitzung und Statusmeldungen.
  * 1.2.11 - 10.12.2026
  *          Bildauflösung ermitteln.
  * 1.2.10 - 10.12.2026
@@ -45,6 +47,8 @@
  *         CLI-Fortschritt und Protokoll verbessert
  *
  * 1.2.9 - 10.12.2026
+ *         Optionale Dateigrößenermittlung.
+ * 1.2.3 - 10.12.2026
  *         Suchmodus ohne Suchwortfilter.
  *
  * 1.2.2 - 10.12.2026
@@ -213,7 +217,8 @@ function crawler_fetch(
     array &$state,
     string $url,
     int $maxBytes,
-    bool $head = false
+    bool $head = false,
+    bool $prefix = false
 ): array
 {
     $host = strtolower((string) parse_url($url, PHP_URL_HOST));
@@ -239,7 +244,7 @@ function crawler_fetch(
 
     try {
 
-        $response = $head ? safe_fetch_once($url, $maxBytes, true) : safe_fetch($url, $maxBytes);
+        $response = ($head || $prefix) ? safe_fetch_once($url, $maxBytes, $head, $prefix) : safe_fetch($url, $maxBytes);
 
         $code = (int) $response['status'];
         if (in_array($code, [429, 503], true)) {
@@ -564,8 +569,9 @@ function crawler_measure_dimensions(array &$state, string $url): bool
     if (!$id) return false;
     try {
         $url=normalize_url($url);
-        if (!$url || !robots_allows($url,$state)) return false;
-        $r=crawler_fetch($state,$url,8*1024*1024);
+        if (!$url || crawler_excluded((string)parse_url($url, PHP_URL_HOST)) || !robots_allows($url,$state)) return false;
+        $limit=max(65536,min(8*1024*1024,(int)(cfg()['image_probe_bytes'] ?? 1024*1024)));
+        $r=crawler_fetch($state,$url,$limit,false,true);
         if ($r['status']!==200) return false;
         $info=@getimagesizefromstring($r['body']);
         if (!$info || $info[0]<1 || $info[1]<1) return false;
@@ -1144,6 +1150,7 @@ try {
     switch ($action) {
 
         case 'start':
+            if (($_SESSION['measurement_until'] ?? 0)>time()) throw new RuntimeException('Messung zuerst stoppen.');
 
             if (
                 !empty(
@@ -1201,6 +1208,11 @@ try {
             break;
 
 
+        case 'measurement_stop':
+            unset($_SESSION['measurement_until']);
+            echo json_encode(['success'=>true]);
+            exit;
+
         case 'dimension_step':
         case 'size_step':
             $dimensions = $action === 'dimension_step';
@@ -1208,7 +1220,7 @@ try {
             $queueKey = $dimensions ? 'dimension_queue' : 'size_queue';
             $measure = $dimensions ? 'crawler_measure_dimensions' : 'crawler_measure_size';
             $manual = ($_POST['manual'] ?? '') === '1';
-            if ($manual && !empty($_SESSION['crawler']['running'])) throw new RuntimeException('Spider zuerst stoppen.');
+            if (!empty($_SESSION['crawler']['running'])) throw new RuntimeException('Spider zuerst stoppen.');
             if ($manual && ($_POST['reset'] ?? '') === '1') {
                 $_SESSION[$stateKey] = ['settings'=>crawler_settings(['respect_robots'=>$_POST['respect_robots'] ?? '1']), 'robots'=>[], 'rate_limited_hosts'=>[], 'last_request'=>0.0, 'log'=>[], 'cursor'=>0];
             }
@@ -1225,6 +1237,7 @@ try {
                 $row=$url!==null;
                 if ($row) { unset($ms[$queueKey][$url]); $ok=$measure($ms,$url); }
             }
+            if ($row) $_SESSION['measurement_until']=time()+60; else unset($_SESSION['measurement_until']);
             echo json_encode(['success'=>true,'more'=>(bool)$row,'measured'=>$ok??false]);
             exit;
 
@@ -1274,6 +1287,6 @@ try {
 
 /* ============================================================
  * Ende der Datei crawler.php
- * Version 1.2.11
+ * Version 1.2.12
  * ============================================================
  */
